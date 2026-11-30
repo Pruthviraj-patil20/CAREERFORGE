@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Prisma Docs Portal — Distributed Raft Consensus Engine</title>
+  <link rel="stylesheet" href="./raft-consensus.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+  <header class="portal-topbar">
+    <div class="topbar-brand">
+      <span class="brand-badge">PRISMA DOCS</span>
+      <span class="topbar-title">Distributed Consensus Lab</span>
+    </div>
+    <div class="topbar-meta">
+      <span class="meta-pill">Raft State Machine</span>
+      <span class="meta-pill mono">Issue #4076</span>
+    </div>
+  </header>
+
+  <main class="raft-shell">
+    <section class="raft-hero">
+      <div class="hero-copy">
+        <p class="eyebrow">Docs Portal • Core Engine Showcase</p>
+        <h1>Distributed Raft Consensus &amp; Leader Election</h1>
+        <p class="hero-subtitle">
+          Explore Leader, Follower, and Candidate state transitions, randomized election timeouts,
+          RequestVote &amp; AppendEntries RPC packet travel, network partitions, and quorum-backed log replication.
+        </p>
+      </div>
+
+      <div class="telemetry-strip" aria-label="Cluster telemetry">
+        <div class="metric-card">
+          <span class="metric-label">Current Term</span>
+          <span class="metric-value mono" id="termCounter">0</span>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">Active Leader</span>
+          <span class="metric-value mono" id="leaderDisplay">None</span>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">Majority Quorum</span>
+          <span class="metric-value mono" id="quorumDisplay">3 / 5</span>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">Commit Index</span>
+          <span class="metric-value mono" id="commitIndexDisplay">0</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="control-toolbar" aria-label="Cluster controls">
+      <div class="control-group">
+        <label for="clusterSizeSelect">Cluster Topology</label>
+        <select id="clusterSizeSelect">
+          <option value="3">3-Node Cluster (Quorum 2)</option>
+          <option value="5" selected>5-Node Cluster (Quorum 3)</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <label for="targetNodeSelect">Target Node</label>
+        <select id="targetNodeSelect"></select>
+      </div>
+
+      <div class="button-cluster">
+        <button type="button" class="btn btn-primary" id="startElectionBtn">Start Election</button>
+        <button type="button" class="btn btn-secondary" id="sendHeartbeatBtn">Send Heartbeat</button>
+        <button type="button" class="btn btn-purple" id="splitVoteBtn">Simulate Split Vote</button>
+        <button type="button" class="btn btn-danger" id="killNodeBtn">Kill Node</button>
+        <button type="button" class="btn btn-warn" id="partitionToggleBtn" aria-pressed="false">Partition Network</button>
+        <button type="button" class="btn btn-ghost" id="autoSimBtn" aria-pressed="false">Start Auto-Heartbeat</button>
+        <button type="button" class="btn btn-ghost" id="resetClusterBtn">Reset</button>
+      </div>
+    </section>
+
+    <div class="status-banner" id="statusBanner" role="status" aria-live="polite" data-tone="info">
+      Initializing Raft consensus cluster...
+    </div>
+
+    <section class="workspace-grid">
+      <div class="diagram-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Cluster Topology &amp; RPC Exchanges</h2>
+            <p class="panel-sub">Click any node card to target it for elections or failure injection.</p>
+          </div>
+          <ul class="state-legend" aria-label="Node state legend">
+            <li><span class="dot dot-leader"></span>Leader</li>
+            <li><span class="dot dot-follower"></span>Follower</li>
+            <li><span class="dot dot-candidate"></span>Candidate</li>
+            <li><span class="dot dot-dead"></span>Offline / Partitioned</li>
+          </ul>
+        </div>
+
+        <div class="cluster-diagram" id="clusterDiagram">
+          <svg class="cluster-links-svg" id="clusterLinksSvg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <div class="packet-layer" id="packetLayer" aria-hidden="true"></div>
+          <div class="node-ring" id="nodeRing"></div>
+        </div>
+      </div>
+
+      <aside class="inspector-panel">
+        <section class="sub-panel">
+          <h2>Log Replication Viewer</h2>
+          <p class="panel-sub">Append commands through the Leader; entries commit only on majority acknowledgment.</p>
+
+          <form class="log-form" id="logReplicationForm">
+            <input
+              type="text"
+              id="logCommandInput"
+              placeholder="e.g. PUBLISH_DOC v2.4 /agents/dispatch"
+              aria-label="Command to replicate"
+              autocomplete="off"
+            />
+            <button type="submit" class="btn btn-primary">Replicate</button>
+          </form>
+
+          <div class="preset-chips">
+            <button type="button" class="chip-btn" data-preset-cmd="SET docs.version=2.4.0">SET version=2.4.0</button>
+            <button type="button" class="chip-btn" data-preset-cmd="INDEX_SPEC openapi-v3">INDEX openapi-v3</button>
+            <button type="button" class="chip-btn" data-preset-cmd="ROTATE_API_KEY edge-us">ROTATE_API_KEY</button>
+          </div>
+
+          <div class="table-wrap">
+            <table class="log-table">
+              <thead>
+                <tr>
+                  <th>Idx</th>
+                  <th>Term</th>
+                  <th>Command</th>
+                  <th>Acks</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="logEntriesBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="sub-panel">
+          <h2>Cluster Event Log</h2>
+          <ul class="event-stream" id="eventStream" aria-live="polite"></ul>
+        </section>
+      </aside>
+    </section>
+  </main>
+
+  <script type="module" src="./raft-consensus.js"></script>
+</body>
+</html>
